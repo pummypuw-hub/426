@@ -19,13 +19,14 @@
             v-for="(hero, index) in teamCompStore.selectedHeroes"
             :key="index"
             class="team-slot"
-            :class="{ 'has-hero': hero, 'drag-over': dragOverIndex === index }"
-            :data-index="index"
-            @dragover.prevent="handleDragOver(index)"
-            @dragleave="handleDragLeave"
-            @drop="handleDrop($event, index)"
+            :class="{ 'has-hero': hero, 'target-slot': targetSlotIndex === index }"
+            @click="handleSlotClick(index)"
           >
-            <div class="slot-label">{{ teamCompStore.positions[index] }}</div>
+            <div class="slot-label">
+              <el-tag :type="getPositionTagType(teamCompStore.positions[index])" size="small">
+                {{ teamCompStore.positions[index] }}
+              </el-tag>
+            </div>
 
             <div v-if="hero" class="slot-hero">
               <div class="hero-avatar">
@@ -39,20 +40,33 @@
                 <span class="hero-name">{{ hero.name }}</span>
                 <span class="hero-title">{{ hero.title }}</span>
               </div>
-              <el-button
-                type="danger"
-                text
-                size="small"
-                class="remove-btn"
-                @click.stop="teamCompStore.removeHero(index)"
-              >
-                <el-icon><Close /></el-icon>
-              </el-button>
+              <div class="hero-actions">
+                <el-tooltip content="查看详情" placement="top">
+                  <el-button
+                    type="primary"
+                    text
+                    size="small"
+                    @click.stop="viewHeroDetail(hero)"
+                  >
+                    <el-icon><View /></el-icon>
+                  </el-button>
+                </el-tooltip>
+                <el-tooltip content="移除英雄" placement="top">
+                  <el-button
+                    type="danger"
+                    text
+                    size="small"
+                    @click.stop="removeHeroFromSlot(index)"
+                  >
+                    <el-icon><Delete /></el-icon>
+                  </el-button>
+                </el-tooltip>
+              </div>
             </div>
 
             <div v-else class="slot-empty">
               <el-icon :size="32"><Plus /></el-icon>
-              <span>拖拽英雄到此处</span>
+              <span>点击下方英雄添加</span>
             </div>
           </div>
         </div>
@@ -65,13 +79,30 @@
           <template #header>
             <div class="card-header">
               <span>选择英雄</span>
-              <el-input
-                v-model="searchKeyword"
-                placeholder="搜索英雄"
-                prefix-icon="Search"
-                clearable
-                class="hero-search"
-              />
+              <div class="filter-actions">
+                <el-select
+                  v-model="filterRole"
+                  placeholder="按职业筛选"
+                  clearable
+                  size="small"
+                  style="width: 120px"
+                >
+                  <el-option
+                    v-for="role in heroStore.roles"
+                    :key="role"
+                    :label="role"
+                    :value="role"
+                  />
+                </el-select>
+                <el-input
+                  v-model="searchKeyword"
+                  placeholder="搜索英雄"
+                  prefix-icon="Search"
+                  clearable
+                  size="small"
+                  class="hero-search"
+                />
+              </div>
             </div>
           </template>
 
@@ -81,23 +112,39 @@
                 v-for="hero in filteredHeroes"
                 :key="hero.id"
                 class="hero-item"
-                :class="{ 'hero-disabled': isHeroSelected(hero.id) }"
-                draggable="true"
-                @dragstart="handleDragStart($event, hero)"
-                @click="handleHeroClick(hero)"
+                :class="{
+                  'hero-selected': isHeroSelected(hero.id),
+                  'hero-disabled': isHeroSelected(hero.id) && teamCompStore.isFull
+                }"
+                @click="selectHero(hero)"
               >
-                <el-tooltip :content="getHeroTooltip(hero)" placement="top">
-                  <div class="hero-card-mini">
-                    <el-image
-                      :src="hero.avatar"
-                      :alt="hero.name"
-                      fit="cover"
-                      class="hero-avatar-mini"
-                    />
-                    <div class="hero-overlay-mini"></div>
+                <div class="hero-card-mini">
+                  <el-image
+                    :src="hero.avatar"
+                    :alt="hero.name"
+                    fit="cover"
+                    class="hero-avatar-mini"
+                  />
+                  <div class="hero-overlay-mini">
+                    <span v-if="isHeroSelected(hero.id)" class="selected-badge">
+                      <el-icon><Check /></el-icon>
+                    </span>
                   </div>
-                </el-tooltip>
-                <span class="hero-name-mini">{{ hero.name }}</span>
+                </div>
+                <div class="hero-info-mini">
+                  <span class="hero-name-mini">{{ hero.name }}</span>
+                  <div class="hero-tags-mini">
+                    <el-tag
+                      v-for="role in hero.roles.slice(0, 2)"
+                      :key="role"
+                      :type="getRoleTagType(role)"
+                      size="small"
+                      effect="plain"
+                    >
+                      {{ role }}
+                    </el-tag>
+                  </div>
+                </div>
               </div>
             </transition-group>
           </div>
@@ -209,41 +256,165 @@
         </el-card>
       </div>
     </div>
+
+    <el-dialog
+      v-model="showHeroDetail"
+      :title="selectedHeroForDetail?.name"
+      width="600px"
+      :close-on-click-modal="false"
+    >
+      <div v-if="selectedHeroForDetail" class="hero-detail-dialog-content">
+        <div class="hero-header">
+          <el-image
+            :src="selectedHeroForDetail.avatar"
+            :alt="selectedHeroForDetail.name"
+            fit="cover"
+            class="detail-avatar"
+          />
+          <div class="detail-info">
+            <h2>{{ selectedHeroForDetail.name }}</h2>
+            <p>{{ selectedHeroForDetail.title }}</p>
+            <div class="detail-tags">
+              <el-tag
+                v-for="role in selectedHeroForDetail.roles"
+                :key="role"
+                :type="getRoleTagType(role)"
+              >
+                {{ role }}
+              </el-tag>
+              <el-tag type="info">{{ selectedHeroForDetail.position }}</el-tag>
+            </div>
+          </div>
+        </div>
+
+        <el-divider />
+
+        <div class="hero-stats-section">
+          <h4>属性评分</h4>
+          <el-row :gutter="20">
+            <el-col :span="12">
+              <div class="stat-row">
+                <span>攻击力</span>
+                <el-progress
+                  :percentage="selectedHeroForDetail.stats.attack * 10"
+                  :stroke-width="8"
+                  color="#f56c6c"
+                />
+              </div>
+            </el-col>
+            <el-col :span="12">
+              <div class="stat-row">
+                <span>魔法力</span>
+                <el-progress
+                  :percentage="selectedHeroForDetail.stats.magic * 10"
+                  :stroke-width="8"
+                  color="#409eff"
+                />
+              </div>
+            </el-col>
+            <el-col :span="12">
+              <div class="stat-row">
+                <span>防御力</span>
+                <el-progress
+                  :percentage="selectedHeroForDetail.stats.defense * 10"
+                  :stroke-width="8"
+                  color="#67c23a"
+                />
+              </div>
+            </el-col>
+            <el-col :span="12">
+              <div class="stat-row">
+                <span>操作难度</span>
+                <el-progress
+                  :percentage="selectedHeroForDetail.stats.difficulty * 10"
+                  :stroke-width="8"
+                  color="#e6a23c"
+                />
+              </div>
+            </el-col>
+          </el-row>
+        </div>
+
+        <el-divider />
+
+        <div class="hero-traits-section">
+          <h4>羁绊</h4>
+          <div class="traits-tags">
+            <el-tag
+              v-for="trait in selectedHeroForDetail.traits"
+              :key="trait"
+              type="warning"
+              effect="plain"
+            >
+              {{ trait }}
+            </el-tag>
+          </div>
+        </div>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useTeamCompStore } from '@/stores/teamComp'
 import { useHeroStore } from '@/stores/hero'
-import type { Hero } from '@/types'
+import type { Hero, HeroRole, HeroPosition } from '@/types'
+import { ElMessage } from 'element-plus'
 
 const teamCompStore = useTeamCompStore()
 const heroStore = useHeroStore()
 
 const searchKeyword = ref('')
-const dragOverIndex = ref(-1)
-const draggedHero = ref<Hero | null>(null)
+const filterRole = ref<HeroRole | ''>('')
+const targetSlotIndex = ref<number | null>(null)
+const showHeroDetail = ref(false)
+const selectedHeroForDetail = ref<Hero | null>(null)
 
 const filteredHeroes = computed(() => {
-  if (!searchKeyword.value.trim()) {
-    return heroStore.heroes
+  let result = heroStore.heroes
+
+  if (filterRole.value) {
+    result = result.filter(hero => hero.roles.includes(filterRole.value!))
   }
 
-  const keyword = searchKeyword.value.toLowerCase()
-  return heroStore.heroes.filter(hero =>
-    hero.name.toLowerCase().includes(keyword) ||
-    hero.title.toLowerCase().includes(keyword) ||
-    hero.tags.some(tag => tag.toLowerCase().includes(keyword))
-  )
+  if (searchKeyword.value.trim()) {
+    const keyword = searchKeyword.value.toLowerCase()
+    result = result.filter(hero =>
+      hero.name.toLowerCase().includes(keyword) ||
+      hero.title.toLowerCase().includes(keyword) ||
+      hero.tags.some(tag => tag.toLowerCase().includes(keyword))
+    )
+  }
+
+  return result
 })
 
 const isHeroSelected = (heroId: number): boolean => {
   return teamCompStore.selectedHeroes.some(h => h?.id === heroId)
 }
 
-const getHeroTooltip = (hero: Hero): string => {
-  return `${hero.name} - ${hero.title}\n位置：${hero.position}\n职业：${hero.roles.join('、')}`
+const getRoleTagType = (role: HeroRole): string => {
+  const map: Record<HeroRole, string> = {
+    '战士': 'danger',
+    '法师': 'primary',
+    '刺客': 'warning',
+    '坦克': 'success',
+    '射手': '',
+    '辅助': 'info'
+  }
+  return map[role] || ''
+}
+
+const getPositionTagType = (position: HeroPosition): string => {
+  const map: Record<HeroPosition, string> = {
+    '上路': 'danger',
+    '打野': 'warning',
+    '中路': 'primary',
+    '下路': 'success',
+    '辅助': 'info'
+  }
+  return map[position] || 'info'
 }
 
 const getScoreColor = (score: number): string => {
@@ -252,51 +423,65 @@ const getScoreColor = (score: number): string => {
   return '#f56c6c'
 }
 
-const handleDragStart = (event: DragEvent, hero: Hero) => {
-  if (isHeroSelected(hero.id)) return
-  draggedHero.value = hero
-  if (event.dataTransfer) {
-    event.dataTransfer.effectAllowed = 'move'
-    event.dataTransfer.setData('text/plain', JSON.stringify(hero))
-  }
-}
-
-const handleDragOver = (index: number) => {
-  dragOverIndex.value = index
-}
-
-const handleDragLeave = () => {
-  dragOverIndex.value = -1
-}
-
-const handleDrop = (event: DragEvent, index: number) => {
-  event.preventDefault()
-  dragOverIndex.value = -1
-
-  try {
-    if (event.dataTransfer) {
-      const heroData = event.dataTransfer.getData('text/plain')
-      const hero = JSON.parse(heroData) as Hero
-      if (hero && !isHeroSelected(hero.id)) {
-        teamCompStore.addHero(hero, index)
-      }
-    }
-  } catch (e) {
-    console.error('Failed to parse hero data:', e)
-  }
-}
-
-const handleHeroClick = (hero: Hero) => {
-  if (isHeroSelected(hero.id)) return
-  if (teamCompStore.isFull) {
+const handleSlotClick = (index: number) => {
+  if (teamCompStore.selectedHeroes[index]) {
     return
   }
-  teamCompStore.addHero(hero)
+  targetSlotIndex.value = index
+  ElMessage.info(`已选择第 ${index + 1} 个位置，点击下方英雄添加`)
 }
 
+const selectHero = (hero: Hero) => {
+  console.log('selectHero called:', hero.name)
+
+  if (isHeroSelected(hero.id)) {
+    ElMessage.warning(`${hero.name} 已在阵容中`)
+    return
+  }
+
+  if (teamCompStore.isFull) {
+    ElMessage.warning('阵容已满，请先移除一个英雄')
+    return
+  }
+
+  const success = teamCompStore.addHero(hero, targetSlotIndex.value ?? undefined)
+
+  if (success) {
+    ElMessage.success(`已添加 ${hero.name} 到阵容`)
+    targetSlotIndex.value = null
+  } else {
+    ElMessage.error(`添加 ${hero.name} 失败`)
+  }
+}
+
+const removeHeroFromSlot = (index: number) => {
+  const hero = teamCompStore.selectedHeroes[index]
+  if (hero) {
+    teamCompStore.removeHero(index)
+    ElMessage.info(`已移除 ${hero.name}`)
+  }
+}
+
+const viewHeroDetail = (hero: Hero) => {
+  selectedHeroForDetail.value = hero
+  showHeroDetail.value = true
+}
+
+watch(showHeroDetail, (val) => {
+  if (!val) {
+    selectedHeroForDetail.value = null
+  }
+})
+
 onMounted(() => {
+  console.log('TeamCompView mounted')
+  console.log('heroStore.heroes.length:', heroStore.heroes.length)
+
   if (heroStore.heroes.length === 0) {
-    heroStore.fetchHeroes()
+    console.log('Fetching heroes...')
+    heroStore.fetchHeroes().then(() => {
+      console.log('Heroes fetched, count:', heroStore.heroes.length)
+    })
   }
 })
 </script>
@@ -364,30 +549,34 @@ onMounted(() => {
   background-color: var(--bg-color);
   border: 2px dashed var(--border-color);
   border-radius: $border-radius-md;
-  min-height: 100px;
+  min-height: 120px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   transition: all $transition-normal ease;
+  cursor: pointer;
+
+  &:hover:not(.has-hero) {
+    border-color: $primary-color;
+    background-color: rgba($primary-color, 0.05);
+  }
 
   &.has-hero {
     border-style: solid;
     border-color: $primary-color;
   }
 
-  &.drag-over {
-    background-color: rgba($primary-color, 0.1);
-    border-color: $primary-color;
+  &.target-slot {
+    border-color: #67c23a;
+    background-color: rgba(103, 194, 58, 0.1);
+    box-shadow: 0 0 10px rgba(103, 194, 58, 0.3);
   }
 
   .slot-label {
     position: absolute;
-    top: $spacing-xs;
+    top: $spacing-sm;
     left: $spacing-sm;
-    font-size: $font-size-xs;
-    color: var(--text-secondary-color);
-    transition: color $transition-normal ease;
   }
 
   .slot-hero {
@@ -396,13 +585,15 @@ onMounted(() => {
     gap: $spacing-sm;
     width: 100%;
     position: relative;
+    padding-top: $spacing-md;
 
     .hero-avatar {
-      width: 48px;
-      height: 48px;
+      width: 56px;
+      height: 56px;
       border-radius: $border-radius-sm;
       overflow: hidden;
       flex-shrink: 0;
+      border: 2px solid $primary-color;
 
       :deep(.el-image) {
         width: 100%;
@@ -411,10 +602,12 @@ onMounted(() => {
     }
 
     .hero-info {
+      flex: 1;
       display: flex;
       flex-direction: column;
       gap: $spacing-xs;
       overflow: hidden;
+      min-width: 0;
 
       .hero-name {
         font-size: $font-size-md;
@@ -432,10 +625,10 @@ onMounted(() => {
       }
     }
 
-    .remove-btn {
-      position: absolute;
-      top: -$spacing-sm;
-      right: -$spacing-sm;
+    .hero-actions {
+      display: flex;
+      gap: $spacing-xs;
+      flex-shrink: 0;
     }
   }
 
@@ -447,6 +640,8 @@ onMounted(() => {
     color: var(--text-secondary-color);
     transition: color $transition-normal ease;
     font-size: $font-size-sm;
+    text-align: center;
+    padding-top: $spacing-md;
   }
 }
 
@@ -477,16 +672,24 @@ onMounted(() => {
         display: flex;
         justify-content: space-between;
         align-items: center;
+        flex-wrap: wrap;
+        gap: $spacing-sm;
 
-        span {
+        > span {
           font-size: $font-size-lg;
           font-weight: bold;
           color: var(--text-color);
           transition: color $transition-normal ease;
         }
 
-        .hero-search {
-          width: 200px;
+        .filter-actions {
+          display: flex;
+          gap: $spacing-sm;
+          align-items: center;
+
+          .hero-search {
+            width: 150px;
+          }
         }
       }
     }
@@ -511,7 +714,7 @@ onMounted(() => {
 
   .hero-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
     gap: $spacing-md;
   }
 
@@ -520,22 +723,27 @@ onMounted(() => {
     flex-direction: column;
     align-items: center;
     gap: $spacing-xs;
-    cursor: grab;
+    cursor: pointer;
     padding: $spacing-sm;
-    border-radius: $border-radius-sm;
+    border-radius: $border-radius-md;
+    border: 2px solid transparent;
     transition: all $transition-normal ease;
 
     &:hover:not(.hero-disabled) {
       background-color: rgba($primary-color, 0.1);
+      border-color: $primary-color;
+      transform: translateY(-2px);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    }
+
+    &.hero-selected {
+      background-color: rgba(103, 194, 58, 0.1);
+      border-color: #67c23a;
     }
 
     &.hero-disabled {
-      opacity: 0.4;
+      opacity: 0.5;
       cursor: not-allowed;
-    }
-
-    &:active {
-      cursor: grabbing;
     }
 
     .hero-card-mini {
@@ -556,6 +764,21 @@ onMounted(() => {
         background: linear-gradient(to top, rgba(0, 0, 0, 0.5), transparent);
         opacity: 0;
         transition: opacity $transition-normal ease;
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        padding-bottom: $spacing-sm;
+
+        .selected-badge {
+          background-color: #67c23a;
+          color: white;
+          width: 24px;
+          height: 24px;
+          border-radius: 50%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
       }
 
       &:hover .hero-overlay-mini {
@@ -563,13 +786,33 @@ onMounted(() => {
       }
     }
 
-    .hero-name-mini {
-      font-size: $font-size-xs;
-      color: var(--text-color);
-      transition: color $transition-normal ease;
-      @include ellipsis;
-      max-width: 64px;
-      text-align: center;
+    &.hero-selected .hero-card-mini .hero-overlay-mini {
+      opacity: 1;
+    }
+
+    .hero-info-mini {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: $spacing-xs;
+      width: 100%;
+
+      .hero-name-mini {
+        font-size: $font-size-sm;
+        font-weight: bold;
+        color: var(--text-color);
+        transition: color $transition-normal ease;
+        @include ellipsis;
+        max-width: 100%;
+        text-align: center;
+      }
+
+      .hero-tags-mini {
+        display: flex;
+        gap: $spacing-xs;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
     }
   }
 }
@@ -722,6 +965,80 @@ onMounted(() => {
   }
 }
 
+.hero-detail-dialog-content {
+  .hero-header {
+    display: flex;
+    gap: $spacing-lg;
+    align-items: center;
+
+    .detail-avatar {
+      width: 80px;
+      height: 80px;
+      border-radius: $border-radius-md;
+      overflow: hidden;
+      border: 3px solid $primary-color;
+    }
+
+    .detail-info {
+      flex: 1;
+
+      h2 {
+        margin: 0 0 $spacing-xs;
+        font-size: $font-size-2xl;
+        color: var(--text-color);
+        transition: color $transition-normal ease;
+      }
+
+      p {
+        margin: 0 0 $spacing-md;
+        color: var(--text-secondary-color);
+        transition: color $transition-normal ease;
+      }
+
+      .detail-tags {
+        display: flex;
+        gap: $spacing-sm;
+        flex-wrap: wrap;
+      }
+    }
+  }
+
+  .hero-stats-section {
+    h4 {
+      margin: 0 0 $spacing-md;
+      color: var(--text-color);
+      transition: color $transition-normal ease;
+    }
+
+    .stat-row {
+      display: flex;
+      flex-direction: column;
+      gap: $spacing-xs;
+      margin-bottom: $spacing-md;
+
+      span {
+        font-size: $font-size-sm;
+        color: var(--text-secondary-color);
+        transition: color $transition-normal ease;
+      }
+    }
+  }
+
+  .hero-traits-section {
+    h4 {
+      margin: 0 0 $spacing-md;
+      color: var(--text-color);
+      transition: color $transition-normal ease;
+    }
+
+    .traits-tags {
+      display: flex;
+      gap: $spacing-sm;
+      flex-wrap: wrap;
+    }
+  }
+}
+
 @media (max-width: 1200px) {
   .content-section {
     grid-template-columns: 1fr;
@@ -752,10 +1069,15 @@ onMounted(() => {
         .card-header {
           flex-direction: column;
           gap: $spacing-md;
-          align-items: flex-start;
+          align-items: stretch;
 
-          .hero-search {
-            width: 100%;
+          .filter-actions {
+            flex-wrap: wrap;
+
+            .hero-search {
+              flex: 1;
+              min-width: 120px;
+            }
           }
         }
       }
