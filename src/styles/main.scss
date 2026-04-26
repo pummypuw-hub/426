@@ -17,6 +17,9 @@ body {
     'Microsoft YaHei', '微软雅黑', Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  background-color: var(--el-bg-color);
+  color: var(--el-text-color-primary);
+  transition: background-color $transition-normal ease, color $transition-normal ease;
 }
 
 #app {
@@ -92,19 +95,19 @@ body {
 }
 
 :root {
-  --bg-color: $light-bg;
-  --card-bg-color: $light-card-bg;
-  --text-color: $light-text;
-  --text-secondary-color: $light-text-secondary;
-  --border-color: $light-border;
+  --bg-color: var(--el-bg-color);
+  --card-bg-color: var(--el-bg-color-page);
+  --text-color: var(--el-text-color-primary);
+  --text-secondary-color: var(--el-text-color-secondary);
+  --border-color: var(--el-border-color);
 }
 
-[data-theme='dark'] {
-  --bg-color: $dark-bg;
-  --card-bg-color: $dark-card-bg;
-  --text-color: $dark-text;
-  --text-secondary-color: $dark-text-secondary;
-  --border-color: $dark-border;
+html.dark {
+  --bg-color: var(--el-bg-color);
+  --card-bg-color: var(--el-bg-color-page);
+  --text-color: var(--el-text-color-primary);
+  --text-secondary-color: var(--el-text-color-secondary);
+  --border-color: var(--el-border-color);
 }
 
 @include scrollbar;
@@ -117,4 +120,96 @@ body {
 .drag-over {
   background-color: rgba($primary-color, 0.1) !important;
   border-color: $primary-color !important;
+}
+
+:deep(.el-card) {
+  background-color: var(--el-bg-color-page);
+  border-color: var(--el-border-color-lighter);
+  transition: background-color $transition-normal ease, border-color $transition-normal ease;
+
+  .el-card__header {
+    border-bottom-color: var(--el-border-color-lighter);
+  }
+}
+
+:deep(.el-button) {
+  transition: all $transition-normal ease;
+}
+
+:deep(.el-input__wrapper) {
+  background-color: var(--el-input-bg-color);
+  box-shadow: 0 0 0 1px var(--el-input-border-color) inset;
+  transition: all $transition-normal ease;
+}
+
+:deep(.el-select__wrapper) {
+  background-color: var(--el-select-input-bg-color);
+  box-shadow: 0 0 0 1px var(--el-select-border-color) inset;
+  transition: all $transition-normal ease;
+}
+
+:deep(.el-dialog) {
+  background-color: var(--el-bg-color);
+}
+
+:deep(.el-dialog__title) {
+  color: var(--el-dialog-title-font-color);
+}
+
+:deep(.el-progress-bar__inner) {
+  transition: width $transition-normal ease;
+}
+
+:deep(.el-tabs__item) {
+  color: var(--el-text-color-regular);
+  transition: color $transition-normal ease;
+
+  &.is-active {
+    color: var(--el-color-primary);
+  }
+
+  &:hover:not(.is-disabled) {
+    color: var(--el-color-primary-light-3);
+  }
+}
+
+:deep(.el-tabs__nav-wrap::after) {
+  background-color: var(--el-border-color-lighter);
+}
+
+:deep(.el-message-box) {
+  background-color: var(--el-bg-color);
+}
+
+:deep(.el-notification) {
+  background-color: var(--el-bg-color);
+}
+
+:deep(.el-dropdown-menu) {
+  background-color: var(--el-bg-color);
+}
+
+:deep(.el-dropdown-menu__item) {
+  color: var(--el-text-color-regular);
+}
+
+:deep(.el-popper) {
+  background-color: var(--el-bg-color);
+}
+
+:deep(.el-empty__description) {
+  color: var(--el-text-color-secondary);
+}
+
+:deep(.el-divider__text) {
+  background-color: var(--el-bg-color);
+  color: var(--el-text-color-secondary);
+}
+
+:deep(.el-tag) {
+  transition: all $transition-normal ease;
+}
+
+:deep(.el-tooltip__popper) {
+  background-color: var(--el-bg-color-overlay);
 }
